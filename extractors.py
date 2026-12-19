@@ -1,6 +1,26 @@
 import re
-from bs4 import BeautifulSoup
+from typing import Optional
 from urllib.parse import urlparse
+
+from bs4 import BeautifulSoup
+from bs4.element import Tag
+
+
+def _nhentai_metadata_title(soup: BeautifulSoup) -> Optional[Tag]:
+    for selector in ("h1.title", "#info h1", "h1"):
+        for heading in soup.select(selector):
+            text = heading.get_text(strip=True)
+            if (
+                text
+                and text.lower() != "are you 18 or older?"
+                and not heading.find_parent("form", class_="age-card")
+            ):
+                return heading
+    return None
+
+
+def is_nhentai_metadata_page(html: str) -> bool:
+    return _nhentai_metadata_title(BeautifulSoup(html, "html.parser")) is not None
 
 
 class NhentaiExtractor:
@@ -8,6 +28,12 @@ class NhentaiExtractor:
 
     def extract(self, html: str) -> dict:
         soup = BeautifulSoup(html, "html.parser")
+        metadata_title = _nhentai_metadata_title(soup)
+        if metadata_title is None:
+            raise ValueError(
+                "nhentai age verification page cannot be parsed as metadata"
+            )
+
         result = {
             "title": "",
             "alternative_title": "",
@@ -18,7 +44,11 @@ class NhentaiExtractor:
             "groups": [],
         }
 
-        h1_class = soup.select_one("h1.title")
+        h1_class = (
+            metadata_title
+            if metadata_title and "title" in (metadata_title.get("class") or [])
+            else None
+        )
         if h1_class:
             before = h1_class.select_one(".before")
             pretty = h1_class.select_one(".pretty")
@@ -31,9 +61,8 @@ class NhentaiExtractor:
             parts = [p for p in [before_text, pretty_text, parody] if p]
             result["title"] = " ".join(parts).strip()
         else:
-            h1 = soup.select_one("#info h1") or soup.select_one("h1")
-            if h1:
-                result["title"] = h1.get_text(strip=True)
+            if metadata_title:
+                result["title"] = metadata_title.get_text(strip=True)
 
         h2_class = soup.select_one("h2.title")
         if h2_class:
@@ -46,8 +75,8 @@ class NhentaiExtractor:
         for container in soup.select(".tag-container"):
             label_text = (
                 container.contents[0].strip().replace(":", "").lower()
-                if container.contents
-                else ""
+                if container.contents and isinstance(container.contents[0], str)
+                else container.get_text(" ", strip=True).split(":", 1)[0].lower()
             )
             values = [tag.get_text(strip=True) for tag in container.select(".name")]
             if "parodies" in label_text:
