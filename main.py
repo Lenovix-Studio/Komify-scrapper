@@ -7,9 +7,11 @@ import logging
 import os
 import re
 import sys
-from typing import Optional, Dict
+from typing import Optional
 from urllib.parse import urlparse
 from dotenv import load_dotenv
+from curl_cffi.requests import ProxySpec
+from playwright.sync_api import ProxySettings
 from extractors import extract_metadata, is_nhentai_metadata_page
 from extractor_api import process_file_extraction
 
@@ -42,7 +44,7 @@ PROXY_LIST = [
 ]
 
 
-def get_proxy_dict(proxy_url: Optional[str]) -> Optional[Dict[str, str]]:
+def get_proxy_dict(proxy_url: Optional[str]) -> Optional[ProxySpec]:
     """Return curl_cffi proxies dict or None."""
     if proxy_url:
         return {"http": proxy_url, "https": proxy_url}
@@ -59,14 +61,14 @@ def parse_dob(dob_str: str) -> tuple[str, str, str]:
     return f"{month:02d}", f"{day:02d}", year
 
 
-def build_playwright_proxy(proxy_url: Optional[str]) -> Optional[Dict[str, str]]:
+def build_playwright_proxy(proxy_url: Optional[str]) -> Optional[ProxySettings]:
     """Convert http://user:pass@host:port into Playwright proxy dict."""
     if not proxy_url:
         return None
     parsed = urlparse(proxy_url)
     if not parsed.hostname or not parsed.port:
         return None
-    proxy_cfg: Dict[str, str] = {
+    proxy_cfg: ProxySettings = {
         "server": f"{parsed.scheme or 'http'}://{parsed.hostname}:{parsed.port}"
     }
     if parsed.username:
