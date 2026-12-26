@@ -240,6 +240,7 @@ class ScrapeRequest(BaseModel):
     url: str
     debug_browser: bool = False
     keep_browser_open: bool = False
+    no_proxy: bool = True
 
 
 @app.post("/api/v1/scrape")
@@ -292,11 +293,16 @@ async def trigger_scrape(request: ScrapeRequest):
 
             # --- LOGIKA ROTASI PROXY OTOMATIS (FALLBACK) ---
             last_exception = None
+            proxy_candidates = [None] if request.no_proxy else PROXY_LIST
 
-            for current_proxy in PROXY_LIST:
-                proxy_target = current_proxy.split("@")[-1]
+            for current_proxy in proxy_candidates:
+                proxy_target = (
+                    current_proxy.split("@")[-1]
+                    if current_proxy
+                    else "direct connection"
+                )
                 try:
-                    logger.info(f"Mencoba fetch menggunakan proxy: {proxy_target}")
+                    logger.info(f"Mencoba fetch menggunakan: {proxy_target}")
 
                     if "nhentai.net" in request.url:
                         html = fetch_nhentai_with_age_gate(
@@ -314,7 +320,7 @@ async def trigger_scrape(request: ScrapeRequest):
                             status_code = 200
                             text = html
 
-                        logger.info(f"Berhasil terhubung via proxy: {proxy_target}")
+                        logger.info(f"Berhasil terhubung via: {proxy_target}")
                         return PlaywrightResponse()
 
                     response = c_requests.get(
@@ -326,7 +332,7 @@ async def trigger_scrape(request: ScrapeRequest):
                     )
 
                     if response.status_code == 200:
-                        logger.info(f"Berhasil terhubung via proxy: {proxy_target}")
+                        logger.info(f"Berhasil terhubung via: {proxy_target}")
                         return response
 
                     if "nhentai.net" in request.url and response.status_code == 429:
@@ -343,18 +349,23 @@ async def trigger_scrape(request: ScrapeRequest):
                                 return m_response
 
                     logger.warning(
-                        f"Proxy {proxy_target} merespons dengan status {response.status_code}, mencoba proxy berikutnya..."
+                        f"{proxy_target} merespons dengan status {response.status_code}, mencoba koneksi berikutnya..."
                     )
                 except Exception as e:
                     last_exception = e
                     logger.warning(
-                        f"Proxy {proxy_target} gagal/timeout: {str(e)}. Beralih ke proxy selanjutnya..."
+                        f"{proxy_target} gagal/timeout: {str(e)}. Beralih ke koneksi berikutnya..."
                     )
                     continue
 
             raise HTTPException(
                 status_code=500,
-                detail=f"Semua proxy gagal terhubung. Error terakhir: {str(last_exception)}",
+                detail=(
+                    "Semua koneksi gagal terhubung."
+                    if request.no_proxy
+                    else "Semua proxy gagal terhubung."
+                )
+                + f" Error terakhir: {str(last_exception)}",
             )
 
         response = await asyncio.to_thread(fetch_page)
